@@ -1,0 +1,177 @@
+#!/bin/bash
+
+NOTEDIR=~/notes
+NOTEPATH=$NOTEDIR
+DIR=$NOTEDIR
+
+#running -c lua require('telescope.builtin').live_grep() breaks buffer focus.
+#telescope.nvim plugin config. Set to yours or set LIVE_GREP to false to disable
+#local builtin = require('telescope.builtin')
+#vim.keymap.set('n', '<leader>fgr', builtin.live_grep, {})
+TELESCOPE_LIVE_GREP_KEYS=",fgr"
+LIVE_GREP=true
+
+help() {
+	echo "Usage: note [command] NOTE"
+	echo
+	echo "If no command is provided the program will open the NOTE path in nvim. Default NOTE path is $NOTEDIR."
+	echo "The NOTE should be a subdir or filename (without extention) under NOTEDIR."
+	echo 
+	echo "commands:"
+	echo "  l, ls, -l, --list 	lists notes in NOTE path"
+	echo "  d, rm, -d, --delete 	deletes note in NOTE path"
+	echo "  s, -s, --status 	checks git status in NOTE path"
+	echo "  v, view, -v, --view 	bats the NOTE path" 
+	echo "  f, find, -f, --find 	searches for query in notes content"
+	echo "  	   -t, --tag 	searches for tags  "
+	echo "  h, help, -h, --help 	shows this help and exits"
+	echo
+	echo "Examples:"
+	echo "\$ note view linux/bash 		#Displays content of $NOTEDIR/linux/bash.md or $NOTEDIR/linux/bash/* if exists"
+	echo "\$ note linux/bash 		#Opens $NOTEDIR/linux/bash.md or $NOTEDIR/linux/bash/ if exits"
+	echo "\$ note ls linux 		#Lists note under $NOTEDIR/linux"
+	echo "\$ note rm linux 		#Deletes $NOTEDIR/linux/ or $NOTEDIR/linux.md"
+	echo "\$ note find kernel linux  	#searches for \"kernel\" pattern in $NOTEDIR/linux files content"
+	echo "\$ note find -t kernel linux  	#searches for \"#kernel\" pattern in $NOTEDIR/linux files content"
+
+	exit $1;
+}
+
+open() {
+ 	if [ -d "$NOTEPATH" ] && $LIVE_GREP; then
+		if [[ "$EDITOR" != "vim" && "$EDITOR" != "nvim" ]]; then
+			echo "ERROR: Opening dir as a note is not suporrted for your edior."
+			echo "Currently supported editors:"
+			echo "- nvim"
+			echo "- vim"
+			exit 1
+		fi
+		$EDITOR -c "cd $DIR" -c "call timer_start(10, {-> feedkeys('$TELESCOPE_LIVE_GREP_KEYS')})" $NOTEPATH 
+ 	else
+		if [[ "$EDITOR" == "nvim" || "$EDITOR" == "vim" ]]; then
+ 			$EDITOR -c "cd $DIR" $NOTEPATH
+		else
+			$EDITOR $NOTEPATH
+		fi
+	fi
+	git -C $NOTEDIR add $NOTEPATH > /dev/null 2>&1 
+	local commit_path=$(realpath $NOTEPATH --relative-base $NOTEDIR)
+	git -C $NOTEDIR commit -m "edit: $commit_path" > /dev/null 2>&1 
+}
+
+parse() {
+	if [ -n "$1" ]; then
+		NOTEPATH=$NOTEPATH/$1
+	fi
+
+	if [ -f "$NOTEPATH.md" ]; then
+		NOTEPATH=$NOTEPATH.md
+		DIR=$(dirname $NOTEPATH)
+	elif [ -d "$NOTEPATH" ]; then
+		DIR=$NOTEPATH
+	else
+		DIR=$(dirname $NOTEPATH)
+		mkdir -p $DIR 
+		NOTEPATH=$NOTEPATH.md
+	fi
+
+}
+
+list() {
+	parse $@
+	exa -l --color=always --group-directories-first --icons $NOTEPATH
+}
+
+delete() {
+	parse $@
+	if [ "$NOTEPATH" == "$NOTEDIR" ]; then
+		echo "Please provide note path to delete."
+		exit 1
+	fi
+	if [ -f "$NOTEPATH" ] || [ -d "$NOTEPATH" ]; then
+		read -p "Are you sure? [deleting $NOTEPATH]: " answer
+		case "$answer" in
+			[Yy]* ) 
+				local commit_path=$(realpath $NOTEPATH --relative-base $NOTEDIR)
+				rm -rf $NOTEPATH
+				git -C $NOTEDIR rm --cached $NOTEPATH > /dev/null 2>&1
+				git -C $NOTEDIR commit -m "remove: $commit_path" > /dev/null 2>&1 
+				;;
+			* ) exit 0
+		esac
+	else
+		echo "Provided note path does not exist."
+		echo "Exiting..."
+		exit 0
+	fi
+}
+
+status() {
+	parse $@
+	git -C $NOTEPATH status
+}
+
+show() {
+	parse $@
+	if [[ -f "$NOTEPATH" ]]; then
+		bat --style=grid,header-filename $NOTEPATH
+		exit 0;
+	fi
+
+	for file in $NOTEPATH/*; do
+		if [[ -f "$file" ]]; then
+			bat --style=grid,header-filename --pager=never $file
+		elif [[ -d "$file" ]]; then
+			echo; echo -e "Notebook: \033[1m$file\033[0m"; echo "$(basename $file)" | bat --style=grid --pager=never
+		fi
+	done
+}
+
+find() {
+
+	local pattern;
+	if [[ "$1" == "-t" || "$1" == "--tag" ]]; then
+		shift
+		if [ -z "$1" ]; then
+			echo "ERROR: Tag pattern is required."
+			exit 1
+		fi
+		pattern="#$1"
+	else
+		pattern="$1"
+	fi
+
+	if [ -z $pattern ]; then
+		echo "ERROR: Pattern is required."
+		exit 1;
+	fi
+	shift
+	parse $@
+	
+	if [ ! -d $NOTEPATH ] && [ ! -f $NOTEPATH ]; then
+		echo "ERROR: Note path ($NOTEPATH) does not exist."
+		exit 1;
+	fi
+	readarray -t files < <(rg --smart-case -l "$pattern" $NOTEPATH | sort | uniq)
+	if [ ${#files[@]} -eq 0 ]; then
+		echo "Pattern '$pattern' not found in '$NOTEPATH'"
+		exit 0;
+	else 
+		bat --style=grid,header-filename --paging=always --pager "less -R -p \"$pattern\""  ${files[@]}
+	fi
+}
+
+if [ ! -d "$NOTEDIR/.git" ]; then
+	git -C $NOTEDIR init --quiet
+fi
+
+case "$1" in
+	l|ls|-l|--list) shift; list "$@";;
+	d|rm|-d|--delete) shift; delete "$@";;
+	s|status|-s|--status) shift; status "$@";;
+	v|view|-v|--view) shift; show "$@";;
+	h|help|-h|--help) help 0;;
+	f|find) shift; find "$@";;
+	-*) echo "ERROR: Invalid option."; echo; help 1;; 
+	*) parse "$@"; open;;
+esac
