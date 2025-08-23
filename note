@@ -1,6 +1,6 @@
 #!/bin/bash
 
-NOTEDIR=~/notes
+NOTEDIR=${NOTEDIR-~/notes}
 NOTEPATH=$NOTEDIR
 DIR=$NOTEDIR
 
@@ -12,27 +12,20 @@ TELESCOPE_LIVE_GREP_KEYS=",fgr"
 LIVE_GREP=true
 
 help() {
-	echo "Usage: note [command] NOTE"
+	echo "Usage: note [options] NOTE"
 	echo
-	echo "If no command is provided the program will open the NOTE path in nvim. Default NOTE path is $NOTEDIR."
-	echo "The NOTE should be a subdir or filename (without extention) under NOTEDIR."
+	echo "If no option is provided the program will open the NOTE path in $EDITOR. Default NOTE path is $NOTEDIR."
+	echo "The NOTE should be a subdir or filename (without extention) under $NOTEDIR."
+	echo "Options without any '-' sign are treated as commands and must be first positional argument."
 	echo 
-	echo "commands:"
-	echo "  l, ls, -l, --list 	lists notes in NOTE path"
-	echo "  d, rm, -d, --delete 	deletes note in NOTE path"
+	echo "options:"
+	echo "  ls, -l, --list 	lists notes in NOTE path"
+	echo "  rm, -d, --delete 	deletes note in NOTE path"
 	echo "  s, -s, --status 	checks git status in NOTE path"
-	echo "  v, view, -v, --view 	bats the NOTE path" 
-	echo "  f, find, -f, --find 	searches for query in notes content"
-	echo "  	   -t, --tag 	searches for tags  "
-	echo "  h, help, -h, --help 	shows this help and exits"
-	echo
-	echo "Examples:"
-	echo "\$ note view linux/bash 		#Displays content of $NOTEDIR/linux/bash.md or $NOTEDIR/linux/bash/* if exists"
-	echo "\$ note linux/bash 		#Opens $NOTEDIR/linux/bash.md or $NOTEDIR/linux/bash/ if exits"
-	echo "\$ note ls linux 		#Lists note under $NOTEDIR/linux"
-	echo "\$ note rm linux 		#Deletes $NOTEDIR/linux/ or $NOTEDIR/linux.md"
-	echo "\$ note find kernel linux  	#searches for \"kernel\" pattern in $NOTEDIR/linux files content"
-	echo "\$ note find -t kernel linux  	#searches for \"#kernel\" pattern in $NOTEDIR/linux files content"
+	echo "  v, -v, --view 	bats the NOTE path" 
+	echo "  f, -f, --find  QUERY	searches for query in notes content"
+	echo "  ft, -t, --tag  TAG	searches for tag in notes content"
+	echo "  -h, --help 	shows this help and exits"
 
 	exit $1;
 }
@@ -96,8 +89,11 @@ delete() {
 				rm -rf $NOTEPATH
 				git -C $NOTEDIR rm --cached $NOTEPATH > /dev/null 2>&1
 				git -C $NOTEDIR commit -m "remove: $commit_path" > /dev/null 2>&1 
+				echo "$NOTEPATH removed."
 				;;
-			* ) exit 0
+			* ) 
+				echo "Exiting..."
+				exit 0
 		esac
 	else
 		echo "Provided note path does not exist."
@@ -111,7 +107,7 @@ status() {
 	git -C $NOTEPATH status
 }
 
-show() {
+view() {
 	parse $@
 	if [[ -f "$NOTEPATH" ]]; then
 		bat --style=grid,header-filename $NOTEPATH
@@ -128,23 +124,14 @@ show() {
 }
 
 find() {
-
-	local pattern;
-	if [[ "$1" == "-t" || "$1" == "--tag" ]]; then
-		shift
-		if [ -z "$1" ]; then
-			echo "ERROR: Tag pattern is required."
-			exit 1
-		fi
-		pattern="#$1"
-	else
-		pattern="$1"
+	# shifting --
+	shift
+	
+	local pattern="$FIND_PATTERN";
+	if $TAG; then
+		pattern="#$FIND_PATTERN"
 	fi
 
-	if [ -z $pattern ]; then
-		echo "ERROR: Pattern is required."
-		exit 1;
-	fi
 	shift
 	parse $@
 	
@@ -161,17 +148,89 @@ find() {
 	fi
 }
 
+# 							Main
+# -------------------------------------------------------------------------------------------------------------------
+#
+set -o errexit -o pipefail -o noclobber
+
+# ignore errexit with `&& true`
+getopt --test > /dev/null && true
+if [[ $? -ne 4 ]]; then
+    echo 'I’m sorry, `getopt --test` failed in this environment.'
+    exit 1
+fi
+
 if [ ! -d "$NOTEDIR/.git" ]; then
 	git -C $NOTEDIR init --quiet
 fi
 
-case "$1" in
-	l|ls|-l|--list) shift; list "$@";;
-	d|rm|-d|--delete) shift; delete "$@";;
-	s|status|-s|--status) shift; status "$@";;
-	v|view|-v|--view) shift; show "$@";;
-	h|help|-h|--help) help 0;;
-	f|find) shift; find "$@";;
-	-*) echo "ERROR: Invalid option."; echo; help 1;; 
-	*) parse "$@"; open;;
+OPTIONS=l,d,s,v,h,f:,t:
+LONGOPTS=list,delete,status,view,help,find:,find-tag:
+
+PARSED=$(getopt --options=$OPTIONS --longoptions=$LONGOPTS --name "$0" -- "$@") || exit 2 
+eval set -- "$PARSED"
+
+cmd=""
+FIND_PATTERN=""
+TAG=false
+args=()
+
+while true; do
+    case "$1" in
+        -l|--list)
+            cmd="list"; shift ;;
+        -d|--delete)
+            cmd="delete"; shift ;;
+        -s|--status)
+            cmd="status"; shift ;;
+        -v|--view)
+            cmd="view"; shift ;;
+        -h|--help)
+            help 0 ;;
+        -f|--find)
+		cmd="find"; 
+		shift;
+		FIND_PATTERN=$1
+		;;
+	-t|--find-tag)
+	   	TAG=true
+	   	cmd="find"
+	   	shift
+	   	FIND_PATTERN=$1
+	   	;;
+        --)
+            shift
+            break ;;
+        *)
+            break ;;
+    esac
+done
+
+#Parse positional arguments
+while [[ $# -gt 0 ]]; do
+    args+=("$1")
+    shift
+done
+
+#Parse positional commands
+case "${args[0]}" in
+	ls) cmd="list"; args=("${args[@]:1}") ;;
+	rm) cmd="delete"; args=("${args[@]:1}") ;;
+	s) cmd="status"; args=("${args[@]:1}") ;;
+	v) cmd="view"; args=("${args[@]:1}") ;;
+	f) cmd="find"; FIND_PATTERN=${args[1]} ;; #shifting in find fuction
+	ft) cmd="find"; TAG=true; FIND_PATTERN=${args[1]} ;; #shifting in find fuction
+	*) ;; 
+esac
+
+
+case "$cmd" in
+    list)   list "${args[@]}";;
+    delete) delete "${args[@]}";;
+    status) status "${args[@]}";;
+    view)   view "${args[@]}";;
+    find)   find "${args[@]}";;
+    "")
+        parse "${args[@]}"
+        open;;
 esac
