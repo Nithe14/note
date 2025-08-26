@@ -1,4 +1,4 @@
-NOTEDIR=~/notes
+NOTEDIR=${NOTEDIR-~/notes}
 
 _note_completions() {
     local cur="${COMP_WORDS[COMP_CWORD]}"

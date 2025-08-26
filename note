@@ -12,26 +12,33 @@ TELESCOPE_LIVE_GREP_KEYS=",fgr"
 LIVE_GREP=true
 
 help() {
-	echo "Usage: note [options] NOTE"
-	echo
-	echo "If no option is provided the program will open the NOTE path in $EDITOR. Default NOTE path is $NOTEDIR."
-	echo "The NOTE should be a subdir or filename (without extention) under $NOTEDIR."
-	echo "Options without any '-' sign are treated as commands and must be first positional argument."
-	echo 
-	echo "options:"
-	echo "  ls, -l, --list 	lists notes in NOTE path"
-	echo "  rm, -d, --delete 	deletes note in NOTE path"
-	echo "  s, -s, --status 	checks git status in NOTE path"
-	echo "  v, -v, --view 	bats the NOTE path" 
-	echo "  f, -f, --find  QUERY	searches for query in notes content"
-	echo "  ft, -t, --tag  TAG	searches for tag in notes content"
-	echo "  -h, --help 	shows this help and exits"
+	cat <<-EOF
+	Usage: note [command|option] NOTE
 
-	exit $1;
+	If no command or option is provided, the program will open the NOTE path in $EDITOR.
+	The default NOTE path is: $NOTEDIR.
+
+	NOTE should refer to a subdirectory or a filename (without extension) within $NOTEDIR.
+	Arguments without a leading '-' are treated as commands and must appear as the first positional argument.
+
+	Commands / Options:
+	  ls, -l, --list           List notes in the NOTE path
+	  rm, -d, --delete         Delete a note from the NOTE path
+	  s,  -s, --status         Show the Git status of the NOTE path
+	  v,  -v, --view           View the NOTE path using \`bat\`
+	  f,  -f, --find QUERY     Search for QUERY in notes content
+	  ft, -t, --tags TAGS      Search for notes by tags (separator-separated).
+	                           The separator can be:
+	                             - "or": regex OR match
+	                             - "and": inserts \`.*\` between tags (experimental)
+	                             - <space>: equivalent to OR
+	  -h, --help               Show this help message and exit
+	EOF
+	exit $1
 }
 
 open() {
- 	if [ -d "$NOTEPATH" ] && $LIVE_GREP; then
+ 	if [ -d "$NOTEPATH" ]; then
 		if [[ "$EDITOR" != "vim" && "$EDITOR" != "nvim" ]]; then
 			echo "ERROR: Opening dir as a note is not suporrted for your edior."
 			echo "Currently supported editors:"
@@ -39,7 +46,11 @@ open() {
 			echo "- vim"
 			exit 1
 		fi
-		$EDITOR -c "cd $DIR" -c "call timer_start(10, {-> feedkeys('$TELESCOPE_LIVE_GREP_KEYS')})" $NOTEPATH 
+		if $LIVE_GREP; then
+			$EDITOR -c "cd $DIR" -c "call timer_start(10, {-> feedkeys('$TELESCOPE_LIVE_GREP_KEYS')})" $NOTEPATH 
+		else
+			$EDITOR -c "cd $DIR" $NOTEPATH
+		fi
  	else
 		if [[ "$EDITOR" == "nvim" || "$EDITOR" == "vim" ]]; then
  			$EDITOR -c "cd $DIR" $NOTEPATH
@@ -129,7 +140,10 @@ find() {
 	
 	local pattern="$FIND_PATTERN";
 	if $TAG; then
-		pattern="#$FIND_PATTERN"
+		#simple tags parsing
+		pattern="#${FIND_PATTERN// or /|#}"
+		pattern="${pattern// and /.*#}"
+		pattern="${pattern// /|#}" 
 	fi
 
 	shift
@@ -139,7 +153,7 @@ find() {
 		echo "ERROR: Note path ($NOTEPATH) does not exist."
 		exit 1;
 	fi
-	readarray -t files < <(rg --smart-case -l "$pattern" $NOTEPATH | sort | uniq)
+	readarray -t files < <(rg --smart-case -l -P "$pattern" $NOTEPATH | sort | uniq)
 	if [ ${#files[@]} -eq 0 ]; then
 		echo "Pattern '$pattern' not found in '$NOTEPATH'"
 		exit 0;
@@ -165,7 +179,7 @@ if [ ! -d "$NOTEDIR/.git" ]; then
 fi
 
 OPTIONS=l,d,s,v,h,f:,t:
-LONGOPTS=list,delete,status,view,help,find:,find-tag:
+LONGOPTS=list,delete,status,view,help,find:,tags:
 
 PARSED=$(getopt --options=$OPTIONS --longoptions=$LONGOPTS --name "$0" -- "$@") || exit 2 
 eval set -- "$PARSED"
@@ -192,7 +206,7 @@ while true; do
 		shift;
 		FIND_PATTERN=$1
 		;;
-	-t|--find-tag)
+	-t|--tags)
 	   	TAG=true
 	   	cmd="find"
 	   	shift
@@ -206,7 +220,6 @@ while true; do
     esac
 done
 
-#Parse positional arguments
 while [[ $# -gt 0 ]]; do
     args+=("$1")
     shift
