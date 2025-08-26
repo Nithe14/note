@@ -5,11 +5,11 @@ NOTEPATH=$NOTEDIR
 DIR=$NOTEDIR
 
 #running -c lua require('telescope.builtin').live_grep() breaks buffer focus.
-#telescope.nvim plugin config. Set to yours or set LIVE_GREP to false to disable
+#telescope.nvim plugin config. Set to yours and set LIVE_GREP to true to use.
 #local builtin = require('telescope.builtin')
 #vim.keymap.set('n', '<leader>fgr', builtin.live_grep, {})
 TELESCOPE_LIVE_GREP_KEYS=",fgr"
-LIVE_GREP=true
+LIVE_GREP=false
 
 help() {
 	cat <<-EOF
