@@ -21,24 +21,27 @@ Run `note name` to create and/or open `~/notes/name.md`, or `note notebook/name`
 $ note --help
 Usage: note [command|option] NOTE
 
-If no command or option is provided, the program will open the NOTE path in nvim.
+If no command is provided, the program will open the NOTE path in nvim.
 The default NOTE path is: /home/nithe/notes.
 
 NOTE should refer to a subdirectory or a filename (without extension) within /home/nithe/notes.
-Arguments without a leading '-' are treated as commands and must appear as the first positional argument.
 
-Commands / Options:
-  ls, -l, --list           List notes in the NOTE path
-  rm, -d, --delete         Delete a note from the NOTE path
-  s,  -s, --status         Show the Git status of the NOTE path
-  v,  -v, --view           View the NOTE path using `bat`
-  f,  -f, --find QUERY     Search for QUERY in notes content
-  ft, -t, --tags TAGS      Search for notes by tags (separator-separated).
-                           The separator can be:
-                             - "or": regex OR match
-                             - "and": inserts `.*` between tags (experimental)
-                             - <space>: equivalent to OR
-  -h, --help               Show this help message and exit
+Options:
+  -r, --archived 	Run command on /home/nithe/notes/.archived/ path
+  -h, --help            Show this help message and exit
+
+Commands:
+  ls, list 		List notes in the NOTE path
+  rm, remove		Delete a note from the NOTE path
+  ar, archive		Archive a note from the NOTE path
+  s, status 		Show the Git status of the NOTE path
+  v, view		View the NOTE path using `bat`
+  f, find		Search for QUERY in notes content
+  ft, find-tag		Search for notes by tags (separator-separated).
+                        The separator can be:
+                        - "or": regex OR match
+                        - "and": inserts `.*` between tags (experimental)
+                        - <space>: equivalent to OR
 ```
 
 ## Intallation
