@@ -42,22 +42,26 @@ help() {
 }
 
 open() {
+	local supported_editors=("vim" "nvim" "helix" "emacs" "amp")
  	if [ -d "$NOTEPATH" ]; then
-		if [[ "$EDITOR" != "vim" && "$EDITOR" != "nvim" ]]; then
+		# Thanks https://stackoverflow.com/questions/3685970/check-if-a-bash-array-contains-a-value#answer-47541882
+		if ! printf '%s\0' "${supported_editors[@]}" | grep -F -x -z -- $EDITOR; then
 			echo "ERROR: Opening dir as a note is not suporrted for your edior."
 			echo "Currently supported editors:"
-			echo "- nvim"
-			echo "- vim"
+			echo "nvim, vim, helix, emacs, amp"
 			exit 1
 		fi
 		if $LIVE_GREP; then
-			$EDITOR -c "cd $DIR" -c "call timer_start(10, {-> feedkeys('$TELESCOPE_LIVE_GREP_KEYS')})" $NOTEPATH 
-		else
-			$EDITOR -c "cd $DIR" $NOTEPATH
+			if [[ "$EDITOR" == "nvim" || "$EDITOR" == "vim" ]]; then
+				$EDITOR -c "cd $DIR" -c "call timer_start(10, {-> feedkeys('$TELESCOPE_LIVE_GREP_KEYS')})" $NOTEPATH 
+			else
+				echo "WARNING: Live grep requires Vim/Neovim."
+				$EDITOR $NOTEPATH
+			fi
 		fi
  	else
 		if [[ "$EDITOR" == "nvim" || "$EDITOR" == "vim" ]]; then
- 			$EDITOR -c "cd $DIR" $NOTEPATH
+ 				$EDITOR -c "cd $DIR" $NOTEPATH
 		else
 			$EDITOR $NOTEPATH
 		fi
