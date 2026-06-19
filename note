@@ -15,24 +15,28 @@ help() {
 	cat <<-EOF
 	Usage: note [command|option] NOTE
 
-	If no command or option is provided, the program will open the NOTE path in $EDITOR.
+	If no command is provided, the program will open the NOTE path in $EDITOR.
 	The default NOTE path is: $NOTEDIR.
 
 	NOTE should refer to a subdirectory or a filename (without extension) within $NOTEDIR.
-	Arguments without a leading '-' are treated as commands and must appear as the first positional argument.
 
-	Commands / Options:
-	  ls, -l, --list           List notes in the NOTE path
-	  rm, -d, --delete         Delete a note from the NOTE path
-	  s,  -s, --status         Show the Git status of the NOTE path
-	  v,  -v, --view           View the NOTE path using \`bat\`
-	  f,  -f, --find QUERY     Search for QUERY in notes content
-	  ft, -t, --tags TAGS      Search for notes by tags (separator-separated).
-	                           The separator can be:
-	                             - "or": regex OR match
-	                             - "and": inserts \`.*\` between tags (experimental)
-	                             - <space>: equivalent to OR
-	  -h, --help               Show this help message and exit
+	Options:
+	  -r, --archived 	Run command on $NOTEDIR/.archived/ path
+	  -h, --help            Show this help message and exit
+
+	Commands:
+	  ls, list 		List notes in the NOTE path
+	  rm, remove		Delete a note from the NOTE path
+	  ar, archive		Archive a note from the NOTE path
+	  s, status 		Show the Git status of the NOTE path
+	  v, view		View the NOTE path using \`bat\`
+	  f, find		Search for QUERY in notes content
+	  ft, find-tag		Search for notes by tags (separator-separated).
+	                        The separator can be:
+	                        - "or": regex OR match
+	                        - "and": inserts \`.*\` between tags (experimental)
+	                        - <space>: equivalent to OR
+
 	EOF
 	exit $1
 }
@@ -64,6 +68,10 @@ open() {
 }
 
 parse() {
+	if $ARCHIVED;
+	then
+		NOTEPATH=$NOTEPATH/.archived
+	fi
 	if [ -n "$1" ]; then
 		NOTEPATH=$NOTEPATH/$1
 	fi
@@ -88,7 +96,7 @@ list() {
 
 delete() {
 	parse $@
-	if [ "$NOTEPATH" == "$NOTEDIR" ]; then
+	if [[ "$NOTEPATH" == "$NOTEDIR" || "$NOTEPATH" == "$NOTEDIR/.archived" ]]; then
 		echo "Please provide note path to delete."
 		exit 1
 	fi
@@ -98,7 +106,7 @@ delete() {
 			[Yy]* ) 
 				local commit_path=$(realpath $NOTEPATH --relative-base $NOTEDIR)
 				rm -rf $NOTEPATH
-				git -C $NOTEDIR rm --cached $NOTEPATH > /dev/null 2>&1
+				git -C $NOTEDIR rm -r --cached $NOTEPATH > /dev/null 2>&1
 				git -C $NOTEDIR commit -m "remove: $commit_path" > /dev/null 2>&1 
 				echo "$NOTEPATH removed."
 				;;
@@ -111,6 +119,42 @@ delete() {
 		echo "Exiting..."
 		exit 0
 	fi
+}
+
+archive() {
+	parse $@
+
+	if [ ! -e "$NOTEPATH" ]
+	then
+		echo "Provided note path does not exist."
+		echo "Exiting..."
+		exit 0
+	fi
+
+	if [ "$NOTEPATH" == "$NOTEDIR" ]; then
+		echo "Please provide note path to archive."
+		exit 1
+	fi
+
+	if [ -d "$NOTEPATH" ]
+	then
+		echo "Archiving directories is not supported."
+		exit 1
+	fi
+
+	local commit_path=$(realpath $NOTEPATH --relative-base $NOTEDIR)
+	local dest_dir="$NOTEDIR/.archived/$(dirname "$commit_path")"
+	local archived_path="$dest_dir/$(basename "$commit_path")"
+
+	mkdir -p "$dest_dir"
+
+	touch "$archived_path"
+	echo -e "\n<!-- Archived $(date '+%d/%m/%Y %H:%M:%S') -->" >> "$archived_path"
+	cat "$NOTEPATH" >> "$archived_path" && rm $NOTEPATH
+
+	git -C $NOTEDIR rm -r --cached $NOTEPATH > /dev/null 
+	git -C $NOTEDIR commit -m "archive: $commit_path" > /dev/null  
+	echo "$NOTEPATH archived."
 }
 
 status() {
@@ -178,8 +222,14 @@ if [ ! -d "$NOTEDIR/.git" ]; then
 	git -C $NOTEDIR init --quiet
 fi
 
-OPTIONS=l,d,s,v,h,f:,t:
-LONGOPTS=list,delete,status,view,help,find:,tags:
+if [ ! -f "$NOTEDIR/.gitignore" ]; then
+	echo ".archived" > $NOTEDIR/.gitignore
+	git -C $NOTEDIR add .gitignore
+fi
+
+
+OPTIONS=h,r
+LONGOPTS=help,archived
 
 PARSED=$(getopt --options=$OPTIONS --longoptions=$LONGOPTS --name "$0" -- "$@") || exit 2 
 eval set -- "$PARSED"
@@ -187,31 +237,17 @@ eval set -- "$PARSED"
 cmd=""
 FIND_PATTERN=""
 TAG=false
+ARCHIVED=false
 args=()
 
 while true; do
     case "$1" in
-        -l|--list)
-            cmd="list"; shift ;;
-        -d|--delete)
-            cmd="delete"; shift ;;
-        -s|--status)
-            cmd="status"; shift ;;
-        -v|--view)
-            cmd="view"; shift ;;
         -h|--help)
             help 0 ;;
-        -f|--find)
-		cmd="find"; 
+	-r|--archived)
+		ARCHIVED=true
 		shift;
-		FIND_PATTERN=$1
 		;;
-	-t|--tags)
-	   	TAG=true
-	   	cmd="find"
-	   	shift
-	   	FIND_PATTERN=$1
-	   	;;
         --)
             shift
             break ;;
@@ -227,19 +263,20 @@ done
 
 #Parse positional commands
 case "${args[0]}" in
-	ls) cmd="list"; args=("${args[@]:1}") ;;
-	rm) cmd="delete"; args=("${args[@]:1}") ;;
-	s) cmd="status"; args=("${args[@]:1}") ;;
-	v) cmd="view"; args=("${args[@]:1}") ;;
-	f) cmd="find"; FIND_PATTERN=${args[1]} ;; #shifting in find fuction
-	ft) cmd="find"; TAG=true; FIND_PATTERN=${args[1]} ;; #shifting in find fuction
+	ls|list) cmd="list"; args=("${args[@]:1}") ;;
+	rm|remove) cmd="delete"; args=("${args[@]:1}") ;;
+	ar|archive) cmd="archive"; args=("${args[@]:1}") ;;
+	s|status) cmd="status"; args=("${args[@]:1}") ;;
+	v|view) cmd="view"; args=("${args[@]:1}") ;;
+	f|find) cmd="find"; FIND_PATTERN=${args[1]} ;; #shifting in find fuction
+	ft|find-tag) cmd="find"; TAG=true; FIND_PATTERN=${args[1]} ;; #shifting in find fuction
 	*) ;; 
 esac
-
 
 case "$cmd" in
     list)   list "${args[@]}";;
     delete) delete "${args[@]}";;
+    archive) archive "${args[@]}";;
     status) status "${args[@]}";;
     view)   view "${args[@]}";;
     find)   find "${args[@]}";;
