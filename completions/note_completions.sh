@@ -1,9 +1,18 @@
 NOTEDIR=${NOTEDIR-~/notes}
 
+
 _note_completions() {
     local cur="${COMP_WORDS[COMP_CWORD]}"
     local base_dir=$NOTEDIR
     local dir
+
+    for arg in "${COMP_WORDS[@]}"; do
+	    if [[ "$arg" == "--archived" || "$arg" == "-r" ]];
+	    then
+		    base_dir="$NOTEDIR/.archived"
+		    break
+	    fi
+    done
 
     if [[ "$cur" == */* ]]; then
         dir="$base_dir/${cur%/*}"
