@@ -42,6 +42,7 @@ help() {
 }
 
 open() {
+	local editor_cmd="$EDITOR"
 	local supported_editors=("vim" "nvim" "helix" "emacs" "amp")
  	if [ -d "$NOTEPATH" ]; then
 		# Thanks https://stackoverflow.com/questions/3685970/check-if-a-bash-array-contains-a-value#answer-47541882
@@ -53,18 +54,24 @@ open() {
 		fi
 		if $LIVE_GREP; then
 			if [[ "$EDITOR" == "nvim" || "$EDITOR" == "vim" ]]; then
-				$EDITOR -c "cd $DIR" -c "call timer_start(10, {-> feedkeys('$TELESCOPE_LIVE_GREP_KEYS')})" $NOTEPATH 
+				editor_cmd=(
+					"$editor_cmd"
+					-c "cd $DIR"
+					-c "call timer_start(10, {-> feedkeys('$TELESCOPE_LIVE_GREP_KEYS')})"
+					)
 			else
 				echo "WARNING: Live grep requires Vim/Neovim."
-				$EDITOR $NOTEPATH
 			fi
 		fi
+		"${editor_cmd[@]}" $NOTEPATH
  	else
 		if [[ "$EDITOR" == "nvim" || "$EDITOR" == "vim" ]]; then
- 				$EDITOR -c "cd $DIR" $NOTEPATH
-		else
-			$EDITOR $NOTEPATH
+			editor_cmd=(
+				"$editor_cmd"
+				-c "cd $DIR"
+			)
 		fi
+		"${editor_cmd[@]}" $NOTEPATH
 	fi
 	git -C $NOTEDIR add $NOTEPATH > /dev/null 2>&1 
 	local commit_path=$(realpath $NOTEPATH --relative-base $NOTEDIR)
