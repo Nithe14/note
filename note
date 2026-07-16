@@ -102,7 +102,7 @@ parse() {
 
 list() {
 	parse $@
-	exa -l --color=always --group-directories-first --icons $NOTEPATH
+	exa -l --color=always --group-directories-first --icons auto $NOTEPATH
 }
 
 delete() {
